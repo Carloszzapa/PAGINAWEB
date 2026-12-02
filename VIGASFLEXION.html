@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Visor 3D de Flexión de Vigas — Estudio CAD</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tipografías Inter y JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <!-- Three.js y OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background-color: #030712;
+      color: #f8fafc;
+      user-select: none;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Estilo Glassmorphism Studio */
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    /* Sliders CAD minimalistas */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(30, 41, 59, 0.9);
+      height: 5px;
+      border-radius: 999px;
+      outline: none;
+      transition: background 0.2s;
+    }
+    input[type="range"]:hover {
+      background: rgba(51, 65, 85, 0.95);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #7dd3fc;
+    }
+    /* Scrollbar discreto */
+    ::-webkit-scrollbar {
+      width: 4px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden bg-slate-950">
+  <!-- Lienzo 3D a pantalla completa (100% viewport) -->
+  <div id="threeContainer" class="fixed inset-0 w-full h-full z-0"></div>
+
+  <!-- Barra Superior Minimalista Flotante -->
+  <header class="fixed top-4 left-4 right-4 z-20 flex items-center justify-between pointer-events-none gap-3">
+    <!-- Identidad Estudio CAD -->
+    <div class="glass-panel rounded-2xl px-4 py-2.5 flex items-center gap-3 pointer-events-auto">
+      <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-400/25 to-indigo-500/25 border border-sky-400/40 flex items-center justify-center text-sky-300">
+        <!-- Ícono vector viga 3D -->
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-sm font-semibold tracking-tight text-white leading-tight">
+          Flexión Estructural 3D
+        </h1>
+        <p class="text-[11px] text-slate-400 leading-tight">
+          Estudio paramétrico de viga elástica
+        </p>
+      </div>
+    </div>
+
+    <!-- Acciones rápidas de visor -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btnToggleDims" type="button" class="glass-panel hover:bg-slate-800/80 rounded-xl px-3.5 py-2 text-xs font-medium text-sky-300 border border-sky-400/30 flex items-center gap-2 transition cursor-pointer">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 6H3M21 18H3M6 3v18M18 3v18"/>
+        </svg>
+        <span id="lblToggleDims">Ocultar cotas</span>
+      </button>
+
+      <button id="btnResetCamera" type="button" class="glass-panel hover:bg-slate-800/80 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-200 flex items-center gap-2 transition cursor-pointer">
+        <svg class="w-3.5 h-3.5 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+        <span class="hidden sm:inline">Centrar cámara</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Panel Lateral Flotante Colapsable (Medidas y Carga) -->
+  <aside id="controlPanel" class="fixed top-20 left-4 z-20 w-[300px] sm:w-[325px] max-h-[calc(100vh-145px)] flex flex-col glass-panel rounded-2xl transition-all duration-300">
+    <!-- Cabecera del panel colapsable -->
+    <div class="px-4 py-3 border-b border-slate-700/50 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]"></span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-200">Medidas de la Viga</span>
+      </div>
+      <button id="btnCollapsePanel" type="button" title="Contraer / Expandir panel" class="p-1.5 rounded-lg hover:bg-slate-800/80 text-slate-400 hover:text-white transition cursor-pointer">
+        <svg id="collapseIcon" class="w-4 h-4 transition-transform duration-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="18 15 12 9 6 15"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Cuerpo de controles -->
+    <div id="panelBody" class="p-4 space-y-4 overflow-y-auto">
+      <!-- 1. Geometría Principal (L, b, h) -->
+      <div class="space-y-3.5">
+        <!-- Longitud L (2.0 m a 12.0 m) -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300 font-medium">Longitud <span class="font-mono-code text-sky-400">L</span></span>
+            <span id="valL" class="font-mono-code font-semibold text-white bg-slate-900/80 px-2 py-0.5 rounded-md border border-slate-700/60">6.0 m</span>
+          </div>
+          <input id="sliderL" type="range" min="2.0" max="12.0" step="0.1" value="6.0" class="w-full" />
+        </div>
+
+        <!-- Ancho b (10 cm a 60 cm) -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300 font-medium">Ancho <span class="font-mono-code text-sky-400">b</span></span>
+            <span id="valB" class="font-mono-code font-semibold text-white bg-slate-900/80 px-2 py-0.5 rounded-md border border-slate-700/60">20 cm</span>
+          </div>
+          <input id="sliderB" type="range" min="10" max="60" step="1" value="20" class="w-full" />
+        </div>
+
+        <!-- Peralte / Altura h (15 cm a 90 cm) -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300 font-medium">Peralte / Altura <span class="font-mono-code text-sky-400">h</span></span>
+            <span id="valH" class="font-mono-code font-semibold text-white bg-slate-900/80 px-2 py-0.5 rounded-md border border-slate-700/60">35 cm</span>
+          </div>
+          <input id="sliderH" type="range" min="15" max="90" step="1" value="35" class="w-full" />
+        </div>
+      </div>
+
+      <!-- 2. Material / Rigidez E -->
+      <div class="pt-3 border-t border-slate-700/50 space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-slate-300 font-medium">Material / Elasticidad <span class="font-mono-code text-emerald-400">E</span></span>
+          <span id="valE" class="font-mono-code font-semibold text-emerald-300">200 GPa</span>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button type="button" data-e="200" class="mat-btn px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer bg-sky-500/20 border-sky-400/60 text-sky-200">
+            Acero · 200 GPa
+          </button>
+          <button type="button" data-e="25" class="mat-btn px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer bg-slate-900/60 border-slate-700/70 text-slate-300 hover:bg-slate-800/80">
+            Concreto · 25 GPa
+          </button>
+          <button type="button" data-e="12" class="mat-btn px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer bg-slate-900/60 border-slate-700/70 text-slate-300 hover:bg-slate-800/80">
+            Madera · 12 GPa
+          </button>
+          <button type="button" data-e="69" class="mat-btn px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer bg-slate-900/60 border-slate-700/70 text-slate-300 hover:bg-slate-800/80">
+            Aluminio · 69 GPa
+          </button>
+        </div>
+      </div>
+
+      <!-- 3. Condición de Apoyo -->
+      <div class="pt-3 border-t border-slate-700/50 space-y-2">
+        <span class="block text-xs text-slate-300 font-medium">Condición de Apoyo</span>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button type="button" data-support="simply_supported" class="support-btn px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer bg-sky-500/20 border-sky-400/60 text-sky-200">
+            Simplemente apoyada
+          </button>
+          <button type="button" data-support="cantilever" class="support-btn px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer bg-slate-900/60 border-slate-700/70 text-slate-300 hover:bg-slate-800/80">
+            Voladizo
+          </button>
+        </div>
+      </div>
+
+      <!-- 4. Carga Distribuida w(x) y Magnitud w0 -->
+      <div class="pt-3 border-t border-slate-700/50 space-y-2.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-slate-300 font-medium">Carga <span class="font-mono-code text-purple-300">w₀</span></span>
+          <span id="valW0" class="font-mono-code font-semibold text-purple-200 bg-slate-900/80 px-2 py-0.5 rounded-md border border-slate-700/60">20 kN/m</span>
+        </div>
+        <input id="sliderW0" type="range" min="0" max="60" step="1" value="20" class="w-full" />
+
+        <div class="flex items-center justify-between gap-2 pt-0.5">
+          <label for="loadProfile" class="text-[11px] text-slate-400">Perfil w(x):</label>
+          <select id="loadProfile" class="rounded-lg bg-slate-900/90 border border-slate-700/80 px-2.5 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-sky-400 cursor-pointer">
+            <option value="uniform">Uniforme · w₀</option>
+            <option value="triangular">Triangular · w₀(x/L)</option>
+            <option value="parabolic">Parabólica · 4w₀(x/L)(1-x/L)</option>
+            <option value="sinusoidal">Sinusoidal · w₀·sen(πx/L)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Píldora HUD Inferior Flotante (Métricas Clave + Leyenda de Color) -->
+  <footer class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-2rem)] max-w-2xl pointer-events-none">
+    <div class="glass-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 pointer-events-auto">
+      <!-- Métrica 1: Inercia I -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-2 h-6 rounded-full bg-emerald-400/80"></div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Momento de Inercia (I)</div>
+          <div id="hudInertia" class="font-mono-code text-xs sm:text-sm font-semibold text-white">71,458 cm⁴</div>
+        </div>
+      </div>
+
+      <div class="hidden sm:block h-7 w-px bg-slate-700/60"></div>
+
+      <!-- Métrica 2: Flecha Máxima y_max -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-2 h-6 rounded-full bg-sky-400"></div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Flecha Máxima (y_máx)</div>
+          <div id="hudMaxDefl" class="font-mono-code text-xs sm:text-sm font-bold text-sky-300">0.00 mm</div>
+        </div>
+      </div>
+
+      <div class="hidden md:block h-7 w-px bg-slate-700/60"></div>
+
+      <!-- Escala Térmica de Flexión -->
+      <div class="flex items-center gap-2 ml-auto sm:ml-0">
+        <span class="text-[10px] text-slate-400">Flexión:</span>
+        <span class="text-[10px] font-mono-code text-sky-300">0</span>
+        <div class="w-20 sm:w-24 h-2 rounded-full shadow-inner" style="background: linear-gradient(90deg, #0284c7, #10b981, #f59e0b, #ef4444);"></div>
+        <span class="text-[10px] font-mono-code text-rose-400">Máx</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * ============================================================================
+     * PARÁMETROS DEL ESTUDIO DE VIGA (MEDIDAS Y CARGA BÁSICA)
+     * ============================================================================
+     */
+    const state = {
+      L: 6.0,                        // Longitud en metros (2.0 m - 12.0 m)
+      bCm: 20,                       // Ancho en cm (10 cm - 60 cm)
+      hCm: 35,                       // Peralte/Altura en cm (15 cm - 90 cm)
+      EGPa: 200,                     // Módulo de elasticidad en GPa
+      support: 'simply_supported',   // 'simply_supported' | 'cantilever'
+      w0: 20,                        // Magnitud de carga distribuida en kN/m
+      loadProfile: 'uniform',        // 'uniform' | 'triangular' | 'parabolic' | 'sinusoidal'
+      showDimensions: true           // Visibilidad de cotas 3D
+    };
+
+    const NUM_SEGMENTS = 220;
+
+    /**
+     * ============================================================================
+     * SOLVER NUMÉRICO DE EULER-BERNOULLI PARA CURVA ELÁSTICA y(x)
+     * ============================================================================
+     */
+    function evaluateLoad(x, w0, L, profile) {
+      const xi = L > 0 ? x / L : 0;
+      switch (profile) {
+        case 'triangular':
+          return w0 * xi;
+        case 'parabolic':
+          return 4 * w0 * xi * (1 - xi);
+        case 'sinusoidal':
+          return w0 * Math.sin(Math.PI * xi);
+        case 'uniform':
+        default:
+          return w0;
+      }
+    }
+
+    function solveBeam() {
+      const N = NUM_SEGMENTS;
+      const L = state.L;
+      const b = state.bCm / 100;         // m
+      const h = state.hCm / 100;         // m
+      const I = (b * Math.pow(h, 3)) / 12; // m^4
+      const I_cm4 = I * 1e8;             // cm^4
+      const E_kPa = state.EGPa * 1e6;    // kN/m^2
+      const EI = E_kPa * I;              // kN·m^2
+
+      const dx = L / N;
+      const xArr = new Float64Array(N + 1);
+      const wArr = new Float64Array(N + 1);
+
+      for (let i = 0; i <= N; i++) {
+        const x = i * dx;
+        xArr[i] = x;
+        wArr[i] = evaluateLoad(x, state.w0, L, state.loadProfile);
+      }
+
+      function cumTrapz(arr) {
+        const out = new Float64Array(N + 1);
+        for (let i = 1; i <= N; i++) {
+          out[i] = out[i - 1] + 0.5 * (arr[i - 1] + arr[i]) * dx;
+        }
+        return out;
+      }
+
+      const negW = new Float64Array(N + 1);
+      for (let i = 0; i <= N; i++) negW[i] = -wArr[i];
+
+      const Vp = cumTrapz(negW);
+      const Mp = cumTrapz(Vp);
+      const EItheta_p = cumTrapz(Mp);
+      const EIy_p = cumTrapz(EItheta_p);
+
+      let V0 = 0, M0 = 0, EItheta0 = 0;
+
+      if (state.support === 'simply_supported') {
+        M0 = 0;
+        V0 = -Mp[N] / L;
+        EItheta0 = -(EIy_p[N] + (1 / 6) * V0 * Math.pow(L, 3)) / L;
+      } else {
+        // Voladizo empotrado en x = 0, libre en x = L
+        EItheta0 = 0;
+        V0 = -Vp[N];
+        M0 = -Mp[N] - V0 * L;
+      }
+
+      const yMetersArr = new Float64Array(N + 1);
+      const momentAbsArr = new Float64Array(N + 1);
+      let maxDeflMm = 0;
+      let maxMoment = 0;
+
+      for (let i = 0; i <= N; i++) {
+        const x = xArr[i];
+        const M = Mp[i] + M0 + V0 * x;
+        const EIy = EIy_p[i] + EItheta0 * x + 0.5 * M0 * x * x + (1 / 6) * V0 * x * x * x;
+        const yMeters = EIy / EI;
+        const yMm = Math.abs(yMeters * 1000);
+
+        yMetersArr[i] = yMeters;
+        momentAbsArr[i] = Math.abs(M);
+
+        if (yMm > maxDeflMm) maxDeflMm = yMm;
+        if (Math.abs(M) > maxMoment) maxMoment = Math.abs(M);
+      }
+
+      // Factor visual adaptativo para que la deformación sea siempre clara y estética en el visor 3D
+      const maxDeflMeters = maxDeflMm / 1000;
+      const targetVisualSag = L * 0.085;
+      const visualAmplification = maxDeflMeters > 1e-7
+        ? Math.min(280, Math.max(12, targetVisualSag / maxDeflMeters))
+        : 1;
+
+      return {
+        xArr,
+        wArr,
+        yMetersArr,
+        momentAbsArr,
+        I_cm4,
+        maxDeflMm,
+        maxMoment,
+        visualAmplification
+      };
+    }
+
+    /**
+     * ============================================================================
+     * CONFIGURACIÓN DE ESCENA 3D ESTILO ESTUDIO CAD (THREE.JS)
+     * ============================================================================
+     */
+    const container = document.getElementById('threeContainer');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x030712);
+    scene.fog = new THREE.FogExp2(0x030712, 0.022);
+
+    const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 150);
+    camera.position.set(1.8, 2.9, 8.6);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 2.2;
+    controls.maxDistance = 32;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.target.set(0, 0.1, 0);
+
+    // Iluminación de Estudio
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.75);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 0.95);
+    keyLight.position.set(6, 11, 7);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 35;
+    const dShadow = 9;
+    keyLight.shadow.camera.left = -dShadow;
+    keyLight.shadow.camera.right = dShadow;
+    keyLight.shadow.camera.top = dShadow;
+    keyLight.shadow.camera.bottom = -dShadow;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.35);
+    rimLight.position.set(-7, 4, -6);
+    scene.add(rimLight);
+
+    // Plano receptor de sombras y cuadrícula CAD sutil
+    const floorY = -1.45;
+    const floorPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(60, 60),
+      new THREE.ShadowMaterial({ opacity: 0.32 })
+    );
+    floorPlane.rotation.x = -Math.PI / 2;
+    floorPlane.position.y = floorY;
+    floorPlane.receiveShadow = true;
+    scene.add(floorPlane);
+
+    const gridHelper = new THREE.GridHelper(28, 28, 0x1e293b, 0x0f172a);
+    gridHelper.position.y = floorY + 0.002;
+    scene.add(gridHelper);
+
+    // Grupos de objetos 3D
+    const beamGroup = new THREE.Group();
+    const supportsGroup = new THREE.Group();
+    const loadsGroup = new THREE.Group();
+    const dimsGroup = new THREE.Group();
+    scene.add(beamGroup, supportsGroup, loadsGroup, dimsGroup);
+
+    /**
+     * Mapa de calor suave: Azul frío -> Verde -> Amarillo -> Rojo cálido
+     */
+    function getThermalColor(t) {
+      const c = new THREE.Color();
+      const v = Math.max(0, Math.min(1, t));
+      if (v < 0.33) {
+        c.lerpColors(new THREE.Color(0x0284c7), new THREE.Color(0x10b981), v / 0.33);
+      } else if (v < 0.66) {
+        c.lerpColors(new THREE.Color(0x10b981), new THREE.Color(0xf59e0b), (v - 0.33) / 0.33);
+      } else {
+        c.lerpColors(new THREE.Color(0xf59e0b), new THREE.Color(0xef4444), (v - 0.66) / 0.34);
+      }
+      return c;
+    }
+
+    function clearGroup(group) {
+      while (group.children.length > 0) {
+        const obj = group.children[0];
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach(m => {
+              if (m.map) m.map.dispose();
+              m.dispose();
+            });
+          } else {
+            if (obj.material.map) obj.material.map.dispose();
+            obj.material.dispose();
+          }
+        }
+        group.remove(obj);
+      }
+    }
+
+    /**
+     * Crea etiquetas de cota 3D limpias tipo CAD
+     */
+    function createCadLabel(text, accentColor = '#38bdf8') {
+      const canvas = document.createElement('canvas');
+      canvas.width = 300;
+      canvas.height = 68;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(8, 8, 284, 52, 12);
+      ctx.fill();
+
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '600 22px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 150, 35);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.minFilter = THREE.LinearFilter;
+      const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(1.45, 0.33, 1);
+      return sprite;
+    }
+
+    /**
+     * Reconstruye la geometría 3D de la viga, apoyos, flechas de carga y cotas
+     */
+    function build3DModel(sol) {
+      clearGroup(beamGroup);
+      clearGroup(supportsGroup);
+      clearGroup(loadsGroup);
+      clearGroup(dimsGroup);
+
+      const L = state.L;
+      const b = state.bCm / 100;
+      const h = state.hCm / 100;
+      const segsX = NUM_SEGMENTS;
+      const amp = sol.visualAmplification;
+
+      // 1. Malla 3D de la viga con proporciones reales (L, h, b)
+      const beamGeom = new THREE.BoxGeometry(L, h, b, segsX, 2, 2);
+      const pos = beamGeom.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+
+      // Combinación normalizada de curvatura/momento flector y deflexión para el mapa de calor
+      const maxMomentRef = Math.max(sol.maxMoment, 1e-6);
+      const maxDeflRef = Math.max(sol.maxDeflMm / 1000, 1e-6);
+
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+
+        const xPhys = Math.max(0, Math.min(L, vx + L * 0.5));
+        const exactIdx = (xPhys / L) * segsX;
+        const idx0 = Math.floor(exactIdx);
+        const idx1 = Math.min(segsX, idx0 + 1);
+        const frac = exactIdx - idx0;
+
+        const yDefl = sol.yMetersArr[idx0] * (1 - frac) + sol.yMetersArr[idx1] * frac;
+        const mAbs = sol.momentAbsArr[idx0] * (1 - frac) + sol.momentAbsArr[idx1] * frac;
+        const dAbs = Math.abs(yDefl);
+
+        // Aplicar deflexión elástica en Y
+        pos.setY(i, vy + yDefl * amp);
+
+        // Intensidad térmica suave (70% esfuerzo/curvatura flectora + 30% desplazamiento)
+        const intensity = 0.7 * (mAbs / maxMomentRef) + 0.3 * (dAbs / maxDeflRef);
+        const col = getThermalColor(intensity);
+        colors[i * 3] = col.r;
+        colors[i * 3 + 1] = col.g;
+        colors[i * 3 + 2] = col.b;
+      }
+
+      beamGeom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      beamGeom.computeVertexNormals();
+
+      const beamMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.32,
+        metalness: 0.18
+      });
+
+      const beamMesh = new THREE.Mesh(beamGeom, beamMat);
+      beamMesh.castShadow = true;
+      beamMesh.receiveShadow = true;
+      beamGroup.add(beamMesh);
+
+      // Wireframe sutil de bordes sobre la viga deformada
+      const edgesGeom = new THREE.EdgesGeometry(beamGeom, 28);
+      const edgesMat = new THREE.LineBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.22
+      });
+      const wireframe = new THREE.LineSegments(edgesGeom, edgesMat);
+      beamGroup.add(wireframe);
+
+      // Línea guía punteada del eje neutro sin deformar
+      const neutralLineGeom = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-L / 2, 0, b / 2 + 0.008),
+        new THREE.Vector3(L / 2, 0, b / 2 + 0.008)
+      ]);
+      const neutralLine = new THREE.Line(
+        neutralLineGeom,
+        new THREE.LineDashedMaterial({ color: 0x64748b, dashSize: 0.14, gapSize: 0.09, transparent: true, opacity: 0.7 })
+      );
+      neutralLine.computeLineDistances();
+      beamGroup.add(neutralLine);
+
+      // 2. Apoyos Estructurales 3D Detallados
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.7 });
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.3 });
+
+      const buildPinSupport = (xPos) => {
+        const group = new THREE.Group();
+        const supportH = 0.34;
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.22, supportH, 4), steelMat);
+        cone.rotation.y = Math.PI / 4;
+        cone.position.set(xPos, -h / 2 - supportH / 2, 0);
+        cone.castShadow = true;
+
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, b + 0.22), baseMat);
+        plate.position.set(xPos, -h / 2 - supportH - 0.035, 0);
+        plate.castShadow = true;
+
+        group.add(cone, plate);
+        supportsGroup.add(group);
+      };
+
+      const buildRollerSupport = (xPos) => {
+        const group = new THREE.Group();
+        const radius = 0.14;
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, b + 0.16, 28), steelMat);
+        cyl.rotation.x = Math.PI / 2;
+        cyl.position.set(xPos, -h / 2 - radius, 0);
+        cyl.castShadow = true;
+
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, b + 0.22), baseMat);
+        plate.position.set(xPos, -h / 2 - radius * 2 - 0.035, 0);
+        plate.castShadow = true;
+
+        group.add(cyl, plate);
+        supportsGroup.add(group);
+      };
+
+      const buildFixedWall = (xPos) => {
+        const wall = new THREE.Mesh(
+          new THREE.BoxGeometry(0.28, h + 0.85, b + 0.48),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.4 })
+        );
+        wall.position.set(xPos, 0, 0);
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+
+        const wallEdges = new THREE.LineSegments(
+          new THREE.EdgesGeometry(wall.geometry),
+          new THREE.LineBasicMaterial({ color: 0x475569 })
+        );
+        wallEdges.position.copy(wall.position);
+
+        supportsGroup.add(wall, wallEdges);
+      };
+
+      if (state.support === 'simply_supported') {
+        buildPinSupport(-L / 2);
+        buildRollerSupport(L / 2);
+      } else {
+        buildFixedWall(-L / 2 - 0.14);
+      }
+
+      // 3. Flechas 3D limpias sobre la cara superior representando w(x)
+      if (state.w0 > 0) {
+        const arrowCount = Math.max(11, Math.min(25, Math.round(L * 3.2)));
+        const maxArrowH = 0.95;
+        const topLinePts = [];
+
+        for (let k = 0; k <= arrowCount; k++) {
+          const idx = Math.round((k / arrowCount) * segsX);
+          const x3D = sol.xArr[idx] - L / 2;
+          const yDefl = sol.yMetersArr[idx] * amp;
+          const wVal = sol.wArr[idx];
+          const ratio = state.w0 > 0 ? wVal / state.w0 : 0;
+          const arrowLen = ratio * maxArrowH;
+          const tipY = h / 2 + yDefl + 0.04;
+
+          if (arrowLen > 0.04) {
+            const origin = new THREE.Vector3(x3D, tipY + arrowLen, 0);
+            const dir = new THREE.Vector3(0, -1, 0);
+            const headLen = Math.min(0.16, arrowLen * 0.36);
+            const arrow = new THREE.ArrowHelper(dir, origin, arrowLen, 0xc084fc, headLen, 0.075);
+            loadsGroup.add(arrow);
+          }
+          topLinePts.push(new THREE.Vector3(x3D, tipY + arrowLen, 0));
+        }
+
+        if (topLinePts.length > 1) {
+          const envelope = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(topLinePts),
+            new THREE.LineBasicMaterial({ color: 0xd8b4fe, transparent: true, opacity: 0.85 })
+          );
+          loadsGroup.add(envelope);
+        }
+      }
+
+      // 4. Cotas 3D limpias (L, b, h)
+      dimsGroup.visible = state.showDimensions;
+      if (state.showDimensions) {
+        const cyanMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
+        const emeraldMat = new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.85 });
+
+        // Cota de Longitud L (frente inferior)
+        const dimY = -h / 2 - 0.58;
+        const dimZ = b / 2 + 0.35;
+        const lPts = [
+          new THREE.Vector3(-L / 2, dimY + 0.1, dimZ),
+          new THREE.Vector3(-L / 2, dimY - 0.1, dimZ),
+          new THREE.Vector3(-L / 2, dimY, dimZ),
+          new THREE.Vector3(L / 2, dimY, dimZ),
+          new THREE.Vector3(L / 2, dimY + 0.1, dimZ),
+          new THREE.Vector3(L / 2, dimY - 0.1, dimZ)
+        ];
+        dimsGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(lPts), cyanMat));
+
+        const lblL = createCadLabel(`L = ${state.L.toFixed(1)} m`, '#38bdf8');
+        lblL.position.set(0, dimY - 0.24, dimZ);
+        dimsGroup.add(lblL);
+
+        // Cota de Altura / Peralte h (extremo derecho)
+        const endY = sol.yMetersArr[segsX] * amp;
+        const rightX = L / 2 + 0.25;
+        const hPts = [
+          new THREE.Vector3(rightX - 0.08, endY - h / 2, b / 2),
+          new THREE.Vector3(rightX + 0.08, endY - h / 2, b / 2),
+          new THREE.Vector3(rightX, endY - h / 2, b / 2),
+          new THREE.Vector3(rightX, endY + h / 2, b / 2),
+          new THREE.Vector3(rightX - 0.08, endY + h / 2, b / 2),
+          new THREE.Vector3(rightX + 0.08, endY + h / 2, b / 2)
+        ];
+        dimsGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(hPts), emeraldMat));
+
+        const lblH = createCadLabel(`h = ${state.hCm} cm`, '#34d399');
+        lblH.position.set(rightX + 0.82, endY, b / 2);
+        dimsGroup.add(lblH);
+
+        // Cota de Ancho b (cara superior extremo derecho)
+        const topY = endY + h / 2 + 0.18;
+        const bPts = [
+          new THREE.Vector3(L / 2, topY, -b / 2),
+          new THREE.Vector3(L / 2, topY, b / 2)
+        ];
+        dimsGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(bPts), emeraldMat));
+
+        const lblB = createCadLabel(`b = ${state.bCm} cm`, '#34d399');
+        lblB.position.set(L / 2 + 0.65, topY + 0.24, 0);
+        dimsGroup.add(lblB);
+      }
+    }
+
+    /**
+     * ============================================================================
+     * ACTUALIZACIÓN DE ESTADO Y MÉTRICAS HUD
+     * ============================================================================
+     */
+    function updateSimulation() {
+      const sol = solveBeam();
+      document.getElementById('hudInertia').textContent = `${Math.round(sol.I_cm4).toLocaleString('es-ES')} cm⁴`;
+      document.getElementById('hudMaxDefl').textContent = `${sol.maxDeflMm.toFixed(2)} mm`;
+      build3DModel(sol);
+    }
+
+    /**
+     * ============================================================================
+     * EVENTOS DE INTERFAZ GLASSMORPHISM
+     * ============================================================================
+     */
+    // Sliders de medidas y carga
+    const sliderL = document.getElementById('sliderL');
+    const sliderB = document.getElementById('sliderB');
+    const sliderH = document.getElementById('sliderH');
+    const sliderW0 = document.getElementById('sliderW0');
+
+    sliderL.addEventListener('input', (e) => {
+      state.L = parseFloat(e.target.value);
+      document.getElementById('valL').textContent = `${state.L.toFixed(1)} m`;
+      updateSimulation();
+    });
+
+    sliderB.addEventListener('input', (e) => {
+      state.bCm = parseInt(e.target.value, 10);
+      document.getElementById('valB').textContent = `${state.bCm} cm`;
+      updateSimulation();
+    });
+
+    sliderH.addEventListener('input', (e) => {
+      state.hCm = parseInt(e.target.value, 10);
+      document.getElementById('valH').textContent = `${state.hCm} cm`;
+      updateSimulation();
+    });
+
+    sliderW0.addEventListener('input', (e) => {
+      state.w0 = parseInt(e.target.value, 10);
+      document.getElementById('valW0').textContent = `${state.w0} kN/m`;
+      updateSimulation();
+    });
+
+    document.getElementById('loadProfile').addEventListener('change', (e) => {
+      state.loadProfile = e.target.value;
+      updateSimulation();
+    });
+
+    // Selector de Material / Rigidez E
+    const matBtns = document.querySelectorAll('.mat-btn');
+    matBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.EGPa = parseFloat(btn.dataset.e);
+        document.getElementById('valE').textContent = `${state.EGPa} GPa`;
+        matBtns.forEach((b) => {
+          const active = b === btn;
+          b.className = active
+            ? 'mat-btn px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer bg-sky-500/20 border-sky-400/60 text-sky-200'
+            : 'mat-btn px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer bg-slate-900/60 border-slate-700/70 text-slate-300 hover:bg-slate-800/80';
+        });
+        updateSimulation();
+      });
+    });
+
+    // Selector de Condición de Apoyo
+    const supportBtns = document.querySelectorAll('.support-btn');
+    supportBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.support = btn.dataset.support;
+        supportBtns.forEach((b) => {
+          const active = b === btn;
+          b.className = active
+            ? 'support-btn px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer bg-sky-500/20 border-sky-400/60 text-sky-200'
+            : 'support-btn px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer bg-slate-900/60 border-slate-700/70 text-slate-300 hover:bg-slate-800/80';
+        });
+        updateSimulation();
+      });
+    });
+
+    // Mostrar / Ocultar cotas 3D
+    const btnToggleDims = document.getElementById('btnToggleDims');
+    btnToggleDims.addEventListener('click', () => {
+      state.showDimensions = !state.showDimensions;
+      document.getElementById('lblToggleDims').textContent = state.showDimensions ? 'Ocultar cotas' : 'Mostrar cotas';
+      updateSimulation();
+    });
+
+    // Centrar cámara con ajuste según longitud L
+    document.getElementById('btnResetCamera').addEventListener('click', () => {
+      const dist = Math.max(6.8, state.L * 1.38);
+      camera.position.set(1.8, 2.9, dist);
+      controls.target.set(0, 0.1, 0);
+      controls.update();
+    });
+
+    // Colapsar / Expandir panel lateral
+    let isCollapsed = false;
+    const panelBody = document.getElementById('panelBody');
+    const collapseIcon = document.getElementById('collapseIcon');
+    document.getElementById('btnCollapsePanel').addEventListener('click', () => {
+      isCollapsed = !isCollapsed;
+      panelBody.classList.toggle('hidden', isCollapsed);
+      collapseIcon.style.transform = isCollapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+    });
+
+    // Ajuste responsivo de pantalla completa
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Bucle de renderizado 3D
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.onload = () => {
+      updateSimulation();
+      animate();
+    };
+  </script>
+</body>
+</html>
